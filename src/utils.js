@@ -14,7 +14,7 @@ class Utils {
 		let split = dividers.elem;
 		let pcre = new RegExp('\\b([a-z\\d-]+(?:' + split + '[a-z\\d-]+)*)\\b', 'ig');
 
-		return className.match(pcre);
+		return className.match(pcre) || [];
 	}
 
 	/**

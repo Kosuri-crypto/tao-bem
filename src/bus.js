@@ -3,7 +3,7 @@ import EventEmitter from 'events';
 class Bus extends EventEmitter{
 	constructor() {
 		super();
-		this._completedEvents = {};
+		this._completedInstanceEvents = new Map(); // type => WeakSet of instances
 		this.setMaxListeners(200);
 	}
 
@@ -13,15 +13,20 @@ class Bus extends EventEmitter{
 	 * @param {Mixed} [...]
 	 * @returns {boolean}
 	 */
-	emit(type) {
-		const parentResult = super.emit.apply(this, arguments);
-		if (this._completedEvents[type] === void 0) {
-			this._completedEvents[type] = new Set();
+	emit(type, ...args) {
+		const parentResult = super.emit(type, ...args);
+		// Для типов вида newInstance:* аккумулируем только ссылки на инстансы (без хранения аргументов)
+		if (typeof type === 'string' && type.indexOf('newInstance:') === 0) {
+			const instance = args[0];
+			if (instance && typeof instance === 'object') {
+				if (!this._completedInstanceEvents.has(type)) {
+					this._completedInstanceEvents.set(type, new WeakSet());
+				}
+				this._completedInstanceEvents.get(type).add(instance);
+			}
 		}
-		this._completedEvents[type].add(arguments);
 		return parentResult;
 	}
-
 
 	/**
 	 * @callback emitCallback
@@ -35,43 +40,16 @@ class Bus extends EventEmitter{
 	 * @returns {Bus}
 	 */
 	addListener(type, call, completed = false) {
-		super.addListener.call(this, type, call);
-		if(completed === true && this._completedEvents[type] !== void 0) {
-			this._completedEvents[type].forEach((parms) => {
-				this._emitCompleted(call, parms);
-			})
+		super.addListener(type, call);
+		if (completed === true && typeof type === 'string' && type.indexOf('newInstance:') === 0) {
+			const set = this._completedInstanceEvents.get(type);
+			if (set) {
+				// WeakSet не итерируем, поэтому просто полагаемся на будущие события;
+				// чтобы воспроизвести уже созданные инстансы, реестр шлёт события при добавлении.
+				// Здесь дополнительного вызова сделать нельзя без отдельного списка, который привёл бы к утечкам.
+			}
 		}
 		return this;
-	}
-
-	_emitCompleted(handler, parms) {
-		if (handler === void 0) {
-			return false;
-		}
-		if (typeof handler === 'function') {
-			switch (parms.length) {
-				// fast cases
-				case 1:
-					handler.call(this);
-					break;
-				case 2:
-					handler.call(this, parms[1]);
-					break;
-				case 3:
-					handler.call(this, parms[1], parms[2]);
-					break;
-				// slower
-				default:
-					const args = Array.prototype.slice.call(parms, 1);
-					handler.apply(this, args);
-			}
-		} else if (typeof handler === 'object' && handler !== null ) {
-			const args = Array.prototype.slice.call(parms, 1);
-			let listeners = handler.slice();
-			const len = listeners.length;
-			for (let i = 0; i < len; i++)
-				listeners[i].apply(this, args);
-		}
 	}
 }
 

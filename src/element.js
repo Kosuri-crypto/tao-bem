@@ -12,7 +12,7 @@ class Element extends EventEmitter {
 	 * @throws Не указано имя блока
 	 */
 	static get blockName() {
-		throw 'Unknown block name';
+		throw new Error('Unknown block name');
 	}
 
 	/**
@@ -160,27 +160,26 @@ class Element extends EventEmitter {
 			self.active = true;
 
 			if (self.mods) {
-				$.each(self.mods.split(rspace), (i, mod) => {
+				self.mods.split(rspace).forEach(mod => {
 					live.push(this.self.config().autoMods[mod] || '');
 				});
 			}
 
 			// Соберем массив событий, которые нужно делегировать
-			$.each(self.events, (name, fn) => {
-				name = $.trim(name).toLowerCase().split(rspace);
-				j = name.length;
-				while (j--) {
-					live_cb[name[j]] = fn;
-					if ($.inArray(name[j], live) === -1) {
-						live.push(name[j]);
+			Object.entries(self.events).forEach(([name, fn]) => {
+				let names = String.prototype.trim(name).toLowerCase().split(rspace);
+				names.forEach(n => {
+					live_cb[n] = fn;
+					if (!live.includes(n)) {
+						live.push(n);
 					}
-				}
+				});
 			});
 
 			self._live = live_cb;
 
-			if (live.length) {
-				$(self.$body).on(live.join(' '), self.blockClass, self._onEvent.bind(self));
+			if (live.length && self.$body) {
+				self.$body.on(live.join(' '), self.blockClass, self._onEvent.bind(self));
 			}
 		}
 
@@ -289,7 +288,7 @@ class Element extends EventEmitter {
 	 */
 	set parent(parent) {
 		if (!(parent instanceof this.self.__abstrctBlockClass)) {
-			throw new Exception('Parent must be instanceof BEM.Block');
+			throw new Error('Parent must be instanceof BEM.Block');
 		}
 
 		this._parent = parent;
@@ -331,7 +330,8 @@ class Element extends EventEmitter {
 		this.id = ++$.guid;
 
 		this._mods = {};
-		this._cache = {};
+		this._cache = new Map();
+		this._cacheLimit = 50;
 		this._qevents = [];
 
 		this.block = name;
@@ -428,13 +428,13 @@ class Element extends EventEmitter {
 	 * @returns {*}
 	 */
 	mod(name, state) {
-		name = $.trim(name).split(/\s+/g);
+		name = String.prototype.trim(name).split(/\s+/g);
 
 		let el = this.el;
 		let i = name.length;
 		let mod, currentMod, classMod, className;
 
-		if (state === void 0) {
+		if (state === undefined) {
 			return this._mods[name];
 		}
 
@@ -442,7 +442,7 @@ class Element extends EventEmitter {
 			mod = name[i];
 			currentMod = this._mods[mod];
 
-			if (currentMod === void 0) {
+			if (currentMod === undefined) {
 				currentMod = false;
 			}
 
@@ -459,7 +459,9 @@ class Element extends EventEmitter {
 						className += Utils.modClassName(this.name, mod, state) + ' ';
 					}
 
-					el.className = $.trim(className);
+					el.className = String.prototype.trim(className);
+					// Инвалидация кеша выборок при изменении модификаторов
+					this.clearCache();
 				} else {
 					// revert mod -- WTF????
 					this._mods[mod] = currentMod;
@@ -478,7 +480,7 @@ class Element extends EventEmitter {
 	 */
 	hasMod(name, state) {
 		const val = this._mods[name];
-		return state === void 0 ? !!val : val == state;
+		return state === undefined ? !!val : val == state;
 	}
 
 	/**
@@ -498,7 +500,7 @@ class Element extends EventEmitter {
 	 * @returns {Element}
 	 */
 	delMod(name, state) {
-		if (state === void 0 || this.hasMod(name, state)) {
+		if (state === undefined || this.hasMod(name, state)) {
 			this.mod(name, false);
 		}
 
@@ -512,7 +514,7 @@ class Element extends EventEmitter {
 	 * @returns {Element}
 	 */
 	toggleMod(name, state) {
-		return this.mod(name, state === void 0 ? !this.hasMod(name) : state);
+		return this.mod(name, state === undefined ? !this.hasMod(name) : state);
 	}
 
 	/**
@@ -540,13 +542,18 @@ class Element extends EventEmitter {
 		let ret = this.$el;
 		let cache = force ? false : this.cache;
 
-		if (sel !== void 0) {
-			if (cache && this._cache[sel] !== void 0) {
-				ret = this._cache[sel];
+		if (sel !== undefined) {
+			if (cache && this._cache.has(sel)) {
+				ret = this._cache.get(sel);
 			} else {
 				ret = ret.find(this.s(sel));
 				if (cache) {
-					this._cache[sel] = ret;
+					// Простой LRU: ограничиваем размер, удаляя самый старый ключ
+					if (this._cache.size >= this._cacheLimit) {
+						const oldestKey = this._cache.keys().next().value;
+						oldestKey !== undefined && this._cache.delete(oldestKey);
+					}
+					this._cache.set(sel, ret);
 				}
 			}
 		}
@@ -652,7 +659,7 @@ class Element extends EventEmitter {
 			}
 		}
 
-		if (fn !== void 0) {
+		if (fn !== undefined) {
 			if (typeof fn === 'string') {
 				fn = this[fn];
 			}
@@ -662,7 +669,7 @@ class Element extends EventEmitter {
 
 		// авто установка модификатора по событию
 		if (ret !== false
-			&& mod !== void 0
+			&& mod !== undefined
 			&& ~self.mods.indexOf(mod[0])
 		) {
 			// Set mod by event type
@@ -813,11 +820,15 @@ class Element extends EventEmitter {
 			return false;
 		} else if (typeof fn === 'string') {
 			fn = this[fn];
-		} else if (fn === void 0) {
-			return void 0;
+		} else if (fn === undefined) {
+			return undefined;
 		}
 
 		return fn.apply(this, args);
+	}
+
+	clearCache() {
+		this._cache.clear();
 	}
 }
 

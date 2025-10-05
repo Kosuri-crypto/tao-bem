@@ -41,9 +41,9 @@ class Block extends Element {
 	}
 
 	subscribeElementsToEvents() {
-		$.each(this.self.elementsEvents, (name, cb) => {
-			if (name.indexOf('.') === -1) {
-				throw "Event name must contain the name of the element";
+		Object.entries(this.self.elementsEvents).forEach(([name, cb]) => {
+			if (!name.includes('.')) {
+				throw new Error("Event name must contain the name of the element");
 			}
 			let [elementName, eventName] = name.split('.');
 			if (typeof cb === 'string') {
@@ -75,7 +75,7 @@ class Block extends Element {
 	 * @returns {*}
 	 */
 	elem(name, blockName = false, mod = false) {
-		let node = this.$elem(name, mod)[0];
+		let node = this.$elem(name, mod).get(0);
 		if (!node) {
 			return null;
 		}

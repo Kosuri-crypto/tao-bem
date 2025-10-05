@@ -9,6 +9,9 @@ class Registry {
 		this._instances = {};
 		this._instance_collections = {};
 
+		this._pendingMutationRoots = new Set();
+		this._mutationScheduled = false;
+
 		this._init();
 
 		$(() => {
@@ -22,7 +25,7 @@ class Registry {
 	 */
 	_init() {
 		// инициализация эл-ов при загрузке страницы
-		$(document).ready(() => setTimeout(() => {
+		$(() => setTimeout(() => {
 			this._forcedLoad($(document));
 		}, 0));
 
@@ -34,17 +37,26 @@ class Registry {
 	 * @private
 	 */
 	_initOnMutation() {
-		if (MutationObserver) {
+		if (typeof MutationObserver !== 'undefined') {
 			const observer = new MutationObserver((mutations) => {
 				mutations.forEach((mutation) => {
 					if (mutation.target) {
-						this._forcedLoad($(mutation.target));
+						this._pendingMutationRoots.add(mutation.target);
 					}
 				});
+				if (!this._mutationScheduled) {
+					this._mutationScheduled = true;
+					setTimeout(() => {
+						this._pendingMutationRoots.forEach((root) => {
+							this._forcedLoad($(root));
+						});
+						this._pendingMutationRoots.clear();
+						this._mutationScheduled = false;
+					}, 0);
+				}
 			});
 			const config = {attributes: false, subtree: true, childList: true, characterData: false};
 			observer.observe(document, config);
-
 		}
 	}
 
@@ -108,7 +120,7 @@ class Registry {
 	 * @returns {boolean}
 	 */
 	issetModule(name) {
-		return this._classes[name] !== void 0;
+		return this._classes[name] !== undefined;
 	}
 
 	/**
@@ -156,7 +168,7 @@ class Registry {
 	 */
 	issetInstance(node, name) {
 		let id = node.getAttribute(Config.idAttr(name));
-		return this._instances[id] !== void 0;
+		return this._instances[id] !== undefined;
 	}
 
 	/**
@@ -170,11 +182,11 @@ class Registry {
 		let id = node.getAttribute(Config.idAttr(name));
 		let instance = this._instances[id];
 
-		if (instance === void 0) {
+		if (instance === undefined) {
 			instance = this.initModuleFromNode(node, name);
 
 			if (instance === false && _class) {
-				instance = _class.init(node, void 0, name);
+				instance = _class.init(node, undefined, name);
 			}
 		}
 
@@ -278,7 +290,16 @@ class Registry {
 	 */
 	waitBlock(name) {
 		return new Promise((resolve, reject) => {
-			BEM.Bus.addListener('newInstance:' + name, block => resolve(block), true);
+			// Сначала проверяем уже существующие инстансы, чтобы не зависеть от воспроизведения в Bus
+			const existing = this.getCollection(name);
+			if (existing && existing.length > 0) {
+				return resolve(existing.first());
+			}
+			const listener = (block) => {
+				BEM.Bus.removeListener('newInstance:' + name, listener);
+				resolve(block);
+			};
+			BEM.Bus.addListener('newInstance:' + name, listener, true);
 		})
 	}
 
